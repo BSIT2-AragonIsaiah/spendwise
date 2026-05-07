@@ -6,7 +6,8 @@ import '../services/expense_service.dart';
 import '../widgets/expense_tile.dart';
 import 'add_expense_screen.dart';
 import 'edit_expense_screen.dart';
- 
+import 'package:hive/hive.dart'; 
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
   @override
@@ -29,7 +30,61 @@ class _HomeScreenState extends State<HomeScreen> {
       case ExpenseCategory.other:         return 'Other';
     }
   }
- 
+  
+  Future<void> _showBudgetDialog() async {
+    final TextEditingController budgetCtrl = TextEditingController();
+
+    final settingsBox = Hive.box('settings');
+
+    budgetCtrl.text =
+        (settingsBox.get('monthly_budget') ?? 0.0).toString();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Set Monthly Budget'),
+        content: TextField(
+          controller: budgetCtrl,
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'Monthly Budget',
+            prefixText: '₱ ',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final value =
+                  double.tryParse(budgetCtrl.text.trim()) ?? 0.0;
+
+              await settingsBox.put('monthly_budget', value);
+
+              if (mounted) {
+                Navigator.pop(ctx);
+
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Budget saved successfully!'),
+                  ),
+                );
+
+                setState(() {});
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -37,6 +92,12 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('SpendWise', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            tooltip: 'Set Budget',
+            onPressed: _showBudgetDialog,
+          ),
+
           IconButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showAboutDialog(
@@ -54,6 +115,31 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (context, box, _) {
           // Recalculate every time the box changes
           final double total = box.values.fold(0.0, (s, e) => s + e.amount);
+
+          final settingsBox = Hive.box('settings');
+
+          final double budget =
+              (settingsBox.get('monthly_budget') ?? 0.0) as double;
+
+          final double percentage =
+              budget > 0
+                  ? (total / budget).clamp(0.0, 1.0)
+                  : 0.0;
+            if (percentage >= 0.8 && budget > 0) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      '⚠️ Budget Alert: You\'ve used ${(percentage * 100).toStringAsFixed(0)}% of your monthly budget!',
+                    ),
+                    backgroundColor: Colors.orange,
+                    duration: const Duration(seconds: 4),
+                  ),
+                );
+              }
+            );
+          }
+
           final List<Expense> expenses = _selectedCategory == null
               ? ExpenseService.getAllExpenses()
               : ExpenseService.getExpensesByCategory(_selectedCategory!);
@@ -63,7 +149,8 @@ class _HomeScreenState extends State<HomeScreen> {
  
           return Column(
             children: [
-              _buildSummaryCard(total, box.length),
+              //Added to include the percentage of the budget used in the summary card
+              _buildSummaryCard(total, box.length, budget, percentage),
               _buildFilterChips(),
               Expanded(child: _buildExpenseList(expenses)),
             ],
@@ -79,33 +166,87 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
  
-  Widget _buildSummaryCard(double total, int count) {
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      elevation: 4,
-      color: Theme.of(context).colorScheme.primaryContainer,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Total Spending',
-                style: const TextStyle(fontSize: 14, color: Colors.black54)),
-              Text('$count expense${count == 1 ? '' : 's'}',
-                style: const TextStyle(fontSize: 12, color: Colors.black45)),
-            ]),
-            Text(
-              '₱${total.toStringAsFixed(2)}', // ₱ symbol
-              style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold,
-                color: Colors.indigo),
-            ),
-          ],
-        ),
+  Widget _buildSummaryCard(
+    double total,
+    int count,
+    double budget,
+    double percentage,
+) {
+  return Card(
+    margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+    elevation: 4,
+    color: Theme.of(context).colorScheme.primaryContainer,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+
+          /// TOP SECTION
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Total Spending',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: Colors.black54,
+                    ),
+                  ),
+
+                  Text(
+                    '$count expense${count == 1 ? '' : 's'}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Colors.black45,
+                    ),
+                  ),
+                ],
+              ),
+
+              Text(
+                '₱${total.toStringAsFixed(2)}',
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.indigo,
+                ),
+              ),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+
+          /// PROGRESS BAR
+          LinearProgressIndicator(
+            value: percentage,
+            backgroundColor: Colors.grey[200],
+            color: percentage >= 0.8
+                ? Colors.red
+                : Colors.indigo,
+            minHeight: 12,
+          ),
+
+          const SizedBox(height: 8),
+
+          /// BUDGET TEXT
+          Text(
+            budget > 0
+                ? 'Monthly Budget: ₱${budget.toStringAsFixed(2)}'
+                : 'No monthly budget set',
+            style: const TextStyle(fontSize: 13),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
+}
  
   Widget _buildFilterChips() {
     final categories = [null, ...ExpenseCategory.values];
