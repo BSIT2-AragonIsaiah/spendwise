@@ -79,3 +79,5 @@ class ExportService {
     return file.path;
   }
 }
+
+//Find the .txt, using the Android Studio// View -> Tool Windows -> Device Explorer =>> /data/user/0/com.example.spendwise/app_flutter/spendwise_2026_05.txt
