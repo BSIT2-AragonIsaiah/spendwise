@@ -7,6 +7,7 @@ import '../widgets/expense_tile.dart';
 import 'add_expense_screen.dart';
 import 'edit_expense_screen.dart';
 import 'package:hive/hive.dart'; 
+import '../services/export_service.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -84,7 +85,37 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _exportReport() async {
 
+    try {
+
+      final path =
+          await ExportService.exportCurrentMonth();
+
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Report exported successfully!\n$path',
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+
+    } catch (e) {
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Export failed: $e',
+          ),
+        ),
+      );
+    }
+  }
+
+  ////Icons here
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -92,12 +123,22 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('SpendWise', style: TextStyle(fontWeight: FontWeight.bold)),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
+          
+          // Budget Icon
           IconButton(
             icon: const Icon(Icons.account_balance_wallet_outlined),
             tooltip: 'Set Budget',
             onPressed: _showBudgetDialog,
           ),
 
+          // Export
+          IconButton(
+            icon: const Icon(Icons.download_outlined),
+            tooltip: 'Export Report',
+            onPressed: _exportReport,
+          ),
+
+          // Info
           IconButton(
             icon: const Icon(Icons.info_outline),
             onPressed: () => showAboutDialog(
@@ -109,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+      
       // ValueListenableBuilder listens to the Hive box and rebuilds automatically
       body: ValueListenableBuilder<Box<Expense>>(
         valueListenable: ExpenseService.listenable,
